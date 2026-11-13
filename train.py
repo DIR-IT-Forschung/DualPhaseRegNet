@@ -16,7 +16,7 @@ def get_args_parser():
     parser.add_argument('--roi_feat_dir', type=str, default='./roi_feat', help='Directory containing .npy features')
     parser.add_argument('--ids_dir', type=str, default='./fixed_id_189', help='Directory containing train/test ID lists')
     parser.add_argument('--scalar_values_table_path', type=str, 
-                        default='./tables/scalar_values_table_standardized.csv')
+                        default='./tables/scalar_values_table_after_standardization.csv')
     
     # Hyperparameters
     parser.add_argument('--batch_size', type=int, default=16)
@@ -98,7 +98,7 @@ def train(args):
     if args.early_stopping:
         callbacks.append(EarlyStopping(
             monitor="val_loss",
-            patience=15,
+            patience=10,
             mode="min",
             verbose=True
         ))
@@ -110,7 +110,6 @@ def train(args):
         max_epochs=args.max_epochs,
         accelerator="auto", # Automatically detects GPU/CPU
         devices=1,
-        deterministic=True # For reproducibility
     )
 
     # Start Training

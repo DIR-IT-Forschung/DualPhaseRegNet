@@ -9,4 +9,3 @@ scipy==1.17.1
 simpleitk==2.5.0
 torch==2.10.0
 tqdm==4.67.1
-~orch==2.7.0

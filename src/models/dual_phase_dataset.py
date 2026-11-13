@@ -73,10 +73,10 @@ class LiverFunctionDataset(Dataset):
 class LiverFunctionDataModule(pl.LightningDataModule):
     """
     LightningDataModule to manage training, validation datasets and data loaders.
-    Includes oversampling logic for imbalanced data.
+    Optional oversampling for imbalanced data (use_sampler); the reported model was trained WITHOUT oversampling.
     """
     def __init__(self, roi_feat_dir, ids_dir, scalar_values_table_path, 
-                 batch_size=4, num_workers=4, use_sampler=True):
+                 batch_size=4, num_workers=4, use_sampler=False):
         super().__init__()
         self.roi_feat_dir = roi_feat_dir
         self.ids_dir = ids_dir
@@ -133,7 +133,11 @@ class LiverFunctionDataModule(pl.LightningDataModule):
             )
 
     def train_dataloader(self):
-        # Use sampler if specified, otherwise use shuffle
+        # Evaluation: plain, ordered pass over the training set
+        if getattr(self, 'eval_mode', False):
+            return DataLoader(self.train_dataset, batch_size=self.batch_size, shuffle=False,
+                              num_workers=self.num_workers, pin_memory=True)
+        # Training: shuffle (reported model), or oversample if use_sampler=True
         return DataLoader(
             self.train_dataset, 
             batch_size=self.batch_size, 

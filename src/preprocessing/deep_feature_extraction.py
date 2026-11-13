@@ -1,107 +1,64 @@
 import os
-import torch
-import nibabel as nib
 import numpy as np
+import nibabel as nib
+import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 from monai.networks.nets import ResNetFeatures
 
-def get_feature_extractor(model_name="resnet50", device="cuda"):
-    """
-    Initialize a pre-trained 3D ResNet model for feature extraction.
+# Frozen, pretrained 3D ResNet-50 (MedicalNet weights via MONAI) used purely as a fixed
+# feature extractor: eval mode, no gradients, features computed once and stored as .npy.
+TARGET_SIZE = (128, 128, 128)   # every ROI is resized to 128^3 -> layer3 map is 1024 x 8 x 8 x 8
+FEATURE_LAYER = -2              # ResNetFeatures returns [stem, layer1, layer2, layer3, layer4]; -2 = layer3
 
-    Parameters
-    ----------
-    model_name : str
-        The name of the ResNet architecture (e.g., "resnet50").
-    device : torch.device
-        The device to load the model onto.
 
-    Returns
-    -------
-    torch.nn.Module
-        The initialized model in evaluation mode.
-    """
+def get_feature_extractor(device="cuda"):
     model = ResNetFeatures(
-        model_name=model_name,
-        pretrained=True, # 
+        model_name="resnet50",
+        pretrained=True,
         spatial_dims=3,
-        in_channels=1
+        in_channels=1,
     ).to(device)
     model.eval()
+    for p in model.parameters():
+        p.requires_grad = False
     return model
 
-def run_feature_extraction():
+
+def run_feature_extraction(base_dir='/home/hanyi/hanyi_liver_project/full_dataset'):
     """
-    Load ROI NIfTI files, normalize intensities, resize to target dimensions,
-    and extract deep features using ResNet. Features are saved as .npy files.
+    Input : ROI NIfTI files written by extract_roi.py  ->  <base_dir>/roi_<organ>_<phase>/<phase>_<id>_<organ>_roi.nii.gz
+    Output: <base_dir>/roi_feat/<phase>_<organ>_roi_feat50/<phase>_<id>_<organ>_roi_feature.npy  (1 x 1024 x 8 x 8 x 8)
+            (the folder / file names read by dual_phase_dataset.py)
     """
-    # --- Configuration ---
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    base_dir = '/home/hanyi/hanyi_liver_project/full_dataset'
-    feat_base_dir = os.path.join(base_dir, 'features')
-    
-    # Task definitions: (roi_subfolder, target_spatial_size)
-    roi_tasks = [
-        ('roi_liver_AP', (192, 160, 64)),
-        ('roi_liver_PVP', (192, 160, 64)),
-        ('roi_spleen_AP', (96, 128, 64)),
-        ('roi_spleen_PVP', (96, 128, 64)),
-    ]
+    model = get_feature_extractor(device)
 
-    # Initialize the model
-    print(f"Loading ResNet-50 model on {device}...")
-    model = get_feature_extractor(model_name="resnet50", device=device)
+    for phase in ("AP", "PVP"):
+        for organ in ("liver", "spleen"):
+            roi_dir = os.path.join(base_dir, f"roi_{organ}_{phase}")
+            save_dir = os.path.join(base_dir, "roi_feat", f"{phase}_{organ}_roi_feat50")
+            if not os.path.exists(roi_dir):
+                print(f"Warning: directory not found, skipping: {roi_dir}")
+                continue
+            os.makedirs(save_dir, exist_ok=True)
 
-    # --- Execution ---
-    for roi_folder, target_size in roi_tasks:
-        roi_dir = os.path.join(base_dir, roi_folder)
-        save_dir = os.path.join(feat_base_dir, f"{roi_folder}_feat50")
-        os.makedirs(save_dir, exist_ok=True)
+            files = sorted(f for f in os.listdir(roi_dir) if f.endswith(".nii") or f.endswith(".nii.gz"))
+            for fname in tqdm(files, desc=f"{phase} {organ}"):
+                img = nib.load(os.path.join(roi_dir, fname)).get_fdata().astype(np.float32)
 
-        if not os.path.exists(roi_dir):
-            print(f"Warning: Directory not found, skipping: {roi_dir}")
-            continue
+                # z-score normalisation per ROI
+                img = (img - np.mean(img)) / (np.std(img) + 1e-5)
 
-        # Collect all NIfTI files
-        files = [f for f in os.listdir(roi_dir) if f.endswith('.nii') or f.endswith('.nii.gz')]
-        
-        for filename in tqdm(files, desc=f"Extracting features from {roi_folder}"):
-            try:
-                # 1. Load and Normalize Image
-                img_path = os.path.join(roi_dir, filename)
-                img_data = nib.load(img_path).get_fdata().astype(np.float32)
-                
-                # Min-Max Normalization
-                img_min, img_max = img_data.min(), img_data.max()
-                img_data = (img_data - img_min) / (img_max - img_min + 1e-8)
+                x = torch.from_numpy(img).unsqueeze(0).unsqueeze(0)          # (1, 1, D, H, W)
+                x = F.interpolate(x, size=TARGET_SIZE, mode="trilinear", align_corners=False).to(device)
 
-                # 2. Prepare Tensor and Resize
-                # Convert to (Batch, Channel, Depth, Height, Width)
-                img_tensor = torch.from_numpy(img_data).unsqueeze(0).unsqueeze(0)
-                img_tensor = F.interpolate(
-                    img_tensor, 
-                    size=target_size, 
-                    mode='trilinear', 
-                    align_corners=False
-                ).to(device)
-
-                # 3. Feature Extraction
                 with torch.no_grad():
-                    # model() returns a list of features from different stages
-                    # We typically use the last feature map [-1]
-                    output_features = model(img_tensor)
-                    # Squeeze batch dim and move to CPU: (Channels, D, H, W)
-                    feature_map = output_features[-1].squeeze(0).cpu().numpy()
+                    feat = model(x)[FEATURE_LAYER]                           # (1, 1024, 8, 8, 8)
 
-                # 4. Save Feature Map
-                # Clean filename to save as .npy
-                clean_name = filename.split('.nii')[0] + '_feature.npy'
-                save_path = os.path.join(save_dir, clean_name)
-                np.save(save_path, feature_map)
+                out_name = fname.split(".nii")[0] + "_feature.npy"
+                np.save(os.path.join(save_dir, out_name), feat.cpu().numpy())
 
-            except Exception as e:
-                print(f"\n[Error] Failed to process {filename} in {roi_folder}: {e}")
 
 if __name__ == "__main__":
     run_feature_extraction()

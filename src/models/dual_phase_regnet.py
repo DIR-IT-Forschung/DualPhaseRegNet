@@ -36,18 +36,18 @@ class DualPhaseRegNet(pl.LightningModule):
         self.phase_fusion_spleen = build_fusion_block()
 
         # 2. Clinical Tabular Encoder
-        # Maps 4 features [liver_vol, spleen_vol, ratio, pre_score] to 8-dim latent space
+        # Maps 4 features [liver_vol, spleen_vol, ratio, pre_score] to a 16-dim embedding
         self.tabular_encoder = nn.Sequential(
-            nn.Linear(4, 8),
-            nn.BatchNorm1d(8),
+            nn.Linear(4, 16),
+            nn.BatchNorm1d(16),
             nn.ReLU(),
             nn.Dropout(p=self.dropout_rate)
         )
 
         # 3. Final Regressor Head
-        # Input: 64 (liver) + 64 (spleen) + 8 (tabular) = 136 dimensions
+        # Input: 64 (liver) + 64 (spleen) + 16 (tabular) = 144 dimensions
         self.regressor = nn.Sequential(
-            nn.Linear(64 + 64 + 8, 32),
+            nn.Linear(64 + 64 + 16, 32),
             nn.BatchNorm1d(32),
             nn.ReLU(),
             nn.Dropout(p=self.dropout_rate),

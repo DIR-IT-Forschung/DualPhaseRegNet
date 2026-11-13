@@ -14,7 +14,7 @@ def crop_to_label(image_data, mask_data, label_id):
     mask_data : numpy.ndarray
         The 3D matrix of the segmentation mask.
     label_id : int
-        The integer ID of the organ to extract (e.g., 1 for Spleen, 2 for Liver).
+        The integer ID of the organ to extract (MRSegmentator labels: 1 for Spleen, 5 for Liver).
 
     Returns
     -------
@@ -90,7 +90,7 @@ def run_roi_extraction_pipeline():
 
             # Construct full paths
             mask_path = os.path.join(mask_dir, filename)
-            image_path = os.path.join(img_dir, f"{phase}_{case_id}.nii.gz")
+            image_path = os.path.join(img_dir, f"{phase}_{case_id}_resampled.nii.gz")  # images are named <PHASE>_<ID>_resampled.nii.gz
 
             if not os.path.exists(image_path):
                 print(f"Error: Image file not found for case {case_id} at {image_path}")

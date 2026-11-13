@@ -52,11 +52,11 @@ class Evaluator:
 
     def _inverse_pre_score(self, val_norm):
         """Inverse transform the normalized Pre_Score using input_scaler."""
-        # Assuming Pre_Score was the 4th feature (index 3) during training
-        # Adjust index if Pre_Score position in your tabular data is different
+        # input_scaler was fitted on ['Pre_Score', 'liver_volume', 'spleen_volume', 'ratio'],
+        # so Pre_Score is column 0
         dummy = np.zeros((len(val_norm), 4)) 
-        dummy[:, 3] = val_norm.flatten() 
-        return self.input_scaler.inverse_transform(dummy)[:, 3]
+        dummy[:, 0] = val_norm.flatten() 
+        return self.input_scaler.inverse_transform(dummy)[:, 0]
 
     def run_inference(self, loader, name="Dataset"):
         """Run forward pass and return raw scores and grades."""
@@ -127,7 +127,7 @@ class Evaluator:
 def main():
     # --- Paths Configuration ---
     config = {
-        'checkpoint_path': './checkpoints/last.ckpt',
+        'checkpoint_path': './weights/DualPhaseRegNet_last.ckpt',
         'scalar_table_path': './tables/scalar_values_table_after_standardization.csv',
         'assets_dir': './assets',
         'roi_feat_dir': './roi_feat',

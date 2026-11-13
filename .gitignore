@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+logs/
+checkpoints/
+wandb/
+roi_feat/
+full_dataset/
+tables/
+fixed_id_189/
+*.nii.gz
+*.npy
